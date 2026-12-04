@@ -282,7 +282,7 @@ public partial class MainWindow
             if (!used.Contains($"会话 {n}")) return $"会话 {n}";
     }
 
-    private SessionView AddSessionTab(SessionSettings? s, bool select)
+    internal SessionView AddSessionTab(SessionSettings? s, bool select)
     {
         if (s == null)
         {

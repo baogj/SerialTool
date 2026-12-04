@@ -49,6 +49,8 @@
                         <Ellipse x:Name="UpdateBadge" Width="8" Height="8" Fill="#EF4444" HorizontalAlignment="Right" VerticalAlignment="Top"
                                  Margin="0,-2,-2,0" Visibility="Collapsed" IsHitTestVisible="False"/>
                     </Grid>
+                    <Button x:Name="SessionLibBtn" Content="会话库" Style="{StaticResource SmallButton}" Margin="0,0,8,0" Click="SessionLibBtn_Click"
+                            ToolTip="保存/打开命名会话、快捷按钮和快捷键"/>
                     <CheckBox x:Name="TopMostChk" Content="置顶" VerticalAlignment="Center" Margin="0,0,8,0" Click="TopMostChk_Click" ToolTip="窗口总在最前"/>
                     <Button x:Name="MiniBtn" Content="迷你模式" Style="{StaticResource SmallButton}" Margin="0,0,14,0" Click="MiniBtn_Click"
                             ToolTip="切换到小窗口：最近接收、发送框、打开/关闭"/>
@@ -88,7 +90,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="类型" Style="{StaticResource FieldLabel}"/>
                                 <ComboBox x:Name="ConnTypeCombo" Grid.Column="1" SelectionChanged="ConnTypeCombo_SelectionChanged"
-                                          ToolTip="主连接类型：串口 / TCP 客户端 / TCP 服务器 / UDP。收发、脚本、自动回复、校验、波形、Modbus 主站都走主连接"/>
+                                          ToolTip="主连接类型：串口 / TCP 客户端 / TCP 服务器 / UDP / 命名管道（Windows）。收发、脚本、自动回复、校验、波形、Modbus 主站都走主连接"/>
                             </Grid>
                             <StackPanel x:Name="SerialPanel">
                             <Grid>
@@ -186,8 +188,31 @@
                                 </StackPanel>
                             </StackPanel>
 
+                            <StackPanel x:Name="PipePanel" Visibility="Collapsed">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="管道名" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="PipeNameBox" Grid.Column="1" Style="{StaticResource FieldBox}" Margin="0,3"
+                                             ToolTip="Windows 命名管道，例如 \\.\pipe\com_1 或短名 com_1。仅 Windows 可用。"/>
+                                </Grid>
+                            </StackPanel>
+
                             <Button x:Name="OpenBtn" Content="打开串口" Style="{StaticResource AccentButton}" Height="36"
                                     FontSize="14" Margin="0,8,0,0" Click="OpenBtn_Click"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="70"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BreakBtn" Content="发送 Break" Style="{StaticResource SmallButton}" Height="28"
+                                        Click="BreakBtn_Click" IsEnabled="False"
+                                        ToolTip="拉高 SerialPort.BreakState 一段时间。仅串口有效。快捷键 Ctrl+Break。"/>
+                                <TextBox x:Name="BreakMsBox" Grid.Column="1" Style="{StaticResource FieldBox}" Margin="6,0,0,0"
+                                         ToolTip="Break 持续时间（毫秒，50–5000，默认 350）"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -204,6 +229,28 @@
                                 <CheckBox x:Name="LogChk" Content="记录到文件" Click="LogChk_Click"
                                           ToolTip="把显示内容实时追加写入日志文件"/>
                             </UniformGrid>
+                            <CheckBox x:Name="LogUseTemplateChk" Content="使用路径模板（不弹框）" Margin="0,4,0,0" Click="LogUseTemplateChk_Click"
+                                      ToolTip="按下面的模板生成日志路径，勾选“记录到文件”时不再弹出另存为"/>
+                            <CheckBox x:Name="LogOnConnectChk" Content="连接后自动开始记录" Margin="0,2,0,0"/>
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="模板" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="LogTemplateBox" Grid.Column="1" Style="{StaticResource FieldBox}"
+                                         ToolTip="路径模板：%Y 年 %M 月 %D 日 %h 时 %m 分 %s 秒 %n 会话名 %p 端口/名称 %% 百分号"/>
+                                <TextBlock Grid.Row="1" Text="轮转" Style="{StaticResource FieldLabel}"/>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+                                    <TextBox x:Name="LogRotateMbBox" Width="48" Style="{StaticResource FieldBox}" ToolTip="超过该大小（MB）则轮转，0 表示不按大小轮转，范围 1–100"/>
+                                    <TextBlock Text="MB" Style="{StaticResource MutedText}" Margin="4,0,10,0" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="LogMidnightChk" Content="每天零点轮转" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
                             <Grid Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="52"/>
@@ -289,6 +336,21 @@
                                     <TextBlock Text="ms 周期发送发送区内容" Style="{StaticResource MutedText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Grid>
+                            <TextBlock Text="防空闲（连接后，N 秒无发送则发出下面的序列。文件传输或脚本运行时跳过。）" Style="{StaticResource MutedText}" Margin="0,8,0,2" TextWrapping="Wrap"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="间隔" Style="{StaticResource FieldLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+                                    <TextBox x:Name="AntiIdleSecBox" Width="48" Style="{StaticResource FieldBox}" LostFocus="AntiIdleChanged" ToolTip="秒。0 或空表示关闭"/>
+                                    <TextBlock Text="秒" Style="{StaticResource MutedText}" Margin="4,0,8,0" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="AntiIdleHexChk" Content="HEX" VerticalAlignment="Center" Click="AntiIdleChanged"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBox x:Name="AntiIdleBox" Style="{StaticResource FieldBox}" Margin="0,2,0,0" LostFocus="AntiIdleChanged"
+                                     ToolTip="防空闲发送内容，默认空（关闭）"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -340,6 +402,13 @@
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="接收区" Foreground="{DynamicResource RxHeaderFgBrush}" FontWeight="SemiBold"
                                                        VerticalAlignment="Center" Margin="0,0,16,0"/>
+                                            <TextBlock Text="视图" Foreground="{DynamicResource RxHeaderFgBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <ComboBox x:Name="ViewModeCombo" Width="90" Height="24" Margin="0,0,12,0"
+                                                      SelectionChanged="ViewModeCombo_SelectionChanged"
+                                                      ToolTip="调试：原接收区；终端：VT/ANSI；HEX 转储：偏移|十六进制|ASCII（与 HEX 显示开关无关）"/>
+                                            <CheckBox x:Name="TermLocalEchoChk" Content="本地回显" Foreground="{DynamicResource RxHeaderFgBrush}"
+                                                      VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" Click="TermLocalEchoChk_Click"
+                                                      ToolTip="终端模式下把本地键入同时写到屏幕（对端不应再回显时使用）"/>
                                             <TextBlock Text="协议" Foreground="{DynamicResource RxHeaderFgBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <ComboBox x:Name="ProtocolTopCombo" Width="120" Height="24" Margin="0"
                                                       ToolTip="切换接收解析模式：普通 / AT / Modbus RTU"
@@ -428,6 +497,8 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
+                                <local:TerminalView x:Name="TermView" Grid.Row="2" Visibility="Collapsed" Focusable="True"/>
+                                <local:HexDumpView x:Name="HexView" Grid.Row="2" Visibility="Collapsed"/>
                             </Grid>
                         </TabItem>
 
@@ -477,6 +548,17 @@
                                                     Margin="0,0,6,0" Click="ScriptRun_Click"/>
                                             <Button x:Name="ScriptStopBtn" Content="停止" Style="{StaticResource DangerButton}" Padding="14,2"
                                                     IsEnabled="False" Click="ScriptStop_Click"/>
+                                            <Button Content="开始录制" Style="{StaticResource PanelButton}" Margin="10,0,6,0" Click="RecStart_Click"
+                                                    ToolTip="把此后的手动发送（以及可选的接收等待点）录成可回放的脚本"/>
+                                            <Button Content="停止并插入" Style="{StaticResource PanelButton}" Margin="0,0,6,0" Click="RecStop_Click"
+                                                    ToolTip="停止录制并把 DSL/Lua 片段插入脚本编辑器"/>
+                                            <CheckBox x:Name="RecWaitChk" Content="记录等待点" Foreground="{DynamicResource RxHeaderFgBrush}"
+                                                      VerticalAlignment="Center" IsChecked="True"
+                                                      ToolTip="根据接收内容插入 WAITFOR 提示（简单、可回放，不是完整 CRT 克隆）"/>
+                                            <Border x:Name="RecStatusBadge" Background="#F59E0B" CornerRadius="3" Padding="6,1" Margin="8,0,0,0"
+                                                    VerticalAlignment="Center" Visibility="Collapsed">
+                                                <TextBlock Text="录制中" Foreground="Black" FontSize="12"/>
+                                            </Border>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="脚本类型" Foreground="{DynamicResource RxHeaderFgBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -946,6 +1028,8 @@
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Text="协议" Style="{StaticResource FieldLabel}"/>
                                                 <ComboBox x:Name="XferProtoCombo" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3"/>
+                                                <CheckBox x:Name="XferAutoZmChk" Grid.Column="2" Content="自动启动 ZModem" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                          ToolTip="检测到对端 sz/rz 或 ZPAD 帧头时自动开始接收。不包含 Kermit。"/>
                                                 <TextBlock Grid.Row="1" Text="发送文件" Style="{StaticResource FieldLabel}"/>
                                                 <TextBox x:Name="XferFilesBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource FieldBox}" Margin="0,3" IsReadOnly="True"
                                                          ToolTip="YModem 可选择多个文件（批量发送）；XModem 只能一个"/>
@@ -1191,6 +1275,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
                                 <DockPanel Margin="0,0,0,4">
@@ -1214,7 +1299,8 @@
                                     <Button Content="清除历史" Style="{StaticResource SmallButton}" Margin="6,0,0,0" Click="ClearHistory_Click"/>
                                     <TextBlock Text="Ctrl+Enter 发送" Style="{StaticResource MutedText}" HorizontalAlignment="Right"/>
                                 </DockPanel>
-                                <Grid Grid.Row="2">
+                                <WrapPanel x:Name="QuickBarPanel" Grid.Row="2" Margin="0,0,0,4" Visibility="Collapsed"/>
+                                <Grid Grid.Row="3">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="112"/>
@@ -1309,6 +1395,9 @@
                                FontFamily="{StaticResource MonoFont}" Margin="8,0,8,0" MinWidth="100"/>
                     <Button Content="计数清零" Style="{StaticResource PanelButton}" Click="ResetCounters_Click"/>
                 </StackPanel>
+                <TextBlock x:Name="ModemLinesText" Text="" Foreground="{DynamicResource StatusFgBrush}" VerticalAlignment="Center"
+                           FontFamily="{StaticResource MonoFont}" Margin="0,0,14,0" Visibility="Collapsed"
+                           ToolTip="串口调制解调器线状态：CTS / DSR / CD。RI 在 .NET SerialPort 中不可用，显示为 —。非串口连接时隐藏。"/>
                 <Ellipse x:Name="StateDot" Width="9" Height="9" Fill="#9CA3AF" Margin="0,0,8,0" VerticalAlignment="Center"/>
                 <TextBlock x:Name="StatusText" Text="就绪" Foreground="{DynamicResource StatusFgBrush}" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"/>

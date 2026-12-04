@@ -108,6 +108,8 @@ public sealed class SessionCore
                 return TcpServerConnection.Listen(s.LocalPort, output);
             case "Udp":
                 return await UdpConnection.OpenAsync(s.LocalPort, string.IsNullOrWhiteSpace(s.RemoteHost) ? null : s.RemoteHost, s.RemotePort, output).ConfigureAwait(false);
+            case "NamedPipe":
+                return await NamedPipeConnection.ConnectAsync(string.IsNullOrWhiteSpace(s.PipeName) ? s.PortName : s.PipeName, output).ConfigureAwait(false);
             default:
                 if (string.IsNullOrWhiteSpace(s.PortName)) throw new InvalidOperationException("请先选择串口");
                 var port = new SerialPort(s.PortName)

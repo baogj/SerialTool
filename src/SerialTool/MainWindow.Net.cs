@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         new("串口", ConnectionKind.Serial), new("TCP 客户端", ConnectionKind.TcpClient),
         new("TCP 服务器", ConnectionKind.TcpServer), new("UDP", ConnectionKind.Udp),
+        new("命名管道", ConnectionKind.NamedPipe),
     };
 
     private static readonly List<Opt<ConnectionKind>> BridgeTypeOptions = new()
@@ -38,7 +39,12 @@ public partial class MainWindow
     private CurveElement? _curveElement;
     private bool _curveDirty;
 
-    private string NotOpenMessage => CurrentConnKind() == ConnectionKind.Serial ? "串口未打开" : "网络连接未建立";
+    private string NotOpenMessage => CurrentConnKind() switch
+    {
+        ConnectionKind.Serial => "串口未打开",
+        ConnectionKind.NamedPipe => "命名管道未连接",
+        _ => "网络连接未建立",
+    };
 
     private ConnectionKind CurrentConnKind() =>
         (ConnTypeCombo?.SelectedItem as Opt<ConnectionKind>)?.Value ?? ConnectionKind.Serial;
@@ -48,6 +54,7 @@ public partial class MainWindow
         ConnectionKind.TcpClient => open ? "断开连接" : "连接",
         ConnectionKind.TcpServer => open ? "停止监听" : "开始监听",
         ConnectionKind.Udp => open ? "关闭 UDP" : "打开 UDP",
+        ConnectionKind.NamedPipe => open ? "断开管道" : "连接管道",
         _ => open ? "关闭串口" : "打开串口",
     };
 
@@ -142,8 +149,10 @@ public partial class MainWindow
         if (SerialPanel == null || NetPanel == null) return;
         var kind = CurrentConnKind();
         bool serial = kind == ConnectionKind.Serial;
+        bool pipe = kind == ConnectionKind.NamedPipe;
         SerialPanel.Visibility = serial ? Visibility.Visible : Visibility.Collapsed;
-        NetPanel.Visibility = serial ? Visibility.Collapsed : Visibility.Visible;
+        if (PipePanel != null) PipePanel.Visibility = pipe ? Visibility.Visible : Visibility.Collapsed;
+        NetPanel.Visibility = (serial || pipe) ? Visibility.Collapsed : Visibility.Visible;
         bool remote = kind is ConnectionKind.TcpClient or ConnectionKind.Udp;
         bool local = kind is ConnectionKind.TcpServer or ConnectionKind.Udp;
         var rv = remote ? Visibility.Visible : Visibility.Collapsed;
@@ -243,6 +252,7 @@ public partial class MainWindow
         _mainChannel.Connection = c;
         c.Start();
         ApplyServerTargets();
+        OnConnectedV20();
     }
 
     /// <summary>主连接收到数据（后台线程）：交给 Modbus 主站与串口转发。</summary>

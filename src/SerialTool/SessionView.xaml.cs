@@ -75,6 +75,20 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         HoldPauseUi.Attach(RxBox, _holdDet, () => PauseChk.IsChecked == true, EnterHoldPause, LeaveHoldPause);
         HoldPauseUi.Attach(LineList, _holdDet, () => PauseChk.IsChecked == true, EnterHoldPause, LeaveHoldPause);
         PauseChk.Click += PauseChk_Click;
+        if (ViewModeCombo != null)
+        {
+            ViewModeCombo.ItemsSource = new[] { "调试", "终端", "HEX 转储" };
+            ViewModeCombo.SelectedItem = settings.ViewMode switch { "Terminal" => "终端", "Hex" => "HEX 转储", _ => "调试" };
+        }
+        if (TermLocalEchoChk != null) TermLocalEchoChk.IsChecked = settings.TerminalLocalEcho;
+        if (PipeNameBox != null) PipeNameBox.Text = settings.PipeName ?? "";
+        if (TermView != null)
+        {
+            TermView.LocalEcho = settings.TerminalLocalEcho;
+            TermView.SendBytes = data => { if (Core.IsOpen) Core.Connection?.Send(data); };
+            if (TermLocalEchoChk != null) TermLocalEchoChk.Click += (_, _) => TermView.LocalEcho = TermLocalEchoChk.IsChecked == true;
+        }
+        ApplySessionViewMode();
         PauseChk.ToolTip = "勾选后接收视图停止刷新，数据仍会接收并记录；也可在接收区按住左键（不要拖动选中）临时暂停，松开后继续显示。";
 
         _dsl = new ScriptEngine(this);
@@ -158,6 +172,9 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
     {
         var s = Core.Settings;
         if (ConnTypeCombo.SelectedItem is Opt<ConnectionKind> ck) s.ConnType = ck.Value.ToString();
+        if (PipeNameBox != null) s.PipeName = PipeNameBox.Text.Trim();
+        s.ViewMode = (ViewModeCombo?.SelectedItem as string) switch { "终端" => "Terminal", "HEX 转储" => "Hex", _ => "Debug" };
+        s.TerminalLocalEcho = TermLocalEchoChk?.IsChecked == true;
         s.PortName = PortCombo.SelectedItem is PortItem pi ? pi.Name : ExtractPortName(PortCombo.Text);
         if (int.TryParse(BaudCombo.Text.Trim(), out int baud) && baud > 0) s.BaudRate = baud;
         if (DataBitsCombo.SelectedItem is Opt<int> db) s.DataBits = db.Value;
@@ -236,8 +253,10 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
     private void ApplyConnTypeUi()
     {
         var k = (ConnTypeCombo.SelectedItem as Opt<ConnectionKind>)?.Value ?? ConnectionKind.Serial;
+        bool pipe = k == ConnectionKind.NamedPipe;
         SerialPanel.Visibility = k == ConnectionKind.Serial ? Visibility.Visible : Visibility.Collapsed;
-        NetPanel.Visibility = k == ConnectionKind.Serial ? Visibility.Collapsed : Visibility.Visible;
+        if (PipePanel != null) PipePanel.Visibility = pipe ? Visibility.Visible : Visibility.Collapsed;
+        NetPanel.Visibility = (k == ConnectionKind.Serial || pipe) ? Visibility.Collapsed : Visibility.Visible;
         bool host = k is ConnectionKind.TcpClient or ConnectionKind.Udp;
         HostLabel.Visibility = HostBox.Visibility = host ? Visibility.Visible : Visibility.Collapsed;
         RemotePortLabel.Visibility = RemotePortBox.Visibility = host ? Visibility.Visible : Visibility.Collapsed;
@@ -287,6 +306,7 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
             TcpServerConnection srv => $"TCP 服务器 端口 {srv.LocalPort}",
             UdpConnection udp => $"UDP 本地 {udp.LocalPort}" + (string.IsNullOrWhiteSpace(s.RemoteHost) ? "" : $" → {s.RemoteHost}:{s.RemotePort}"),
             TcpClientConnection => $"TCP {s.RemoteHost}:{s.RemotePort}",
+            NamedPipeConnection np => "命名管道 " + np.Name,
             _ => $"{s.PortName} {s.BaudRate} {s.DataBits}{s.Parity.ToString()[0]}{(s.StopBits == StopBits.One ? "1" : s.StopBits == StopBits.Two ? "2" : "1.5")}",
         };
     }
@@ -311,7 +331,9 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         OpenBtn.IsEnabled = !_busy;
         OpenBtn.Style = (Style)FindResource(open ? "DangerButton" : "AccentButton");
         ConnTypeCombo.IsEnabled = SerialPanel.IsEnabled = NetPanel.IsEnabled = !open && !_busy;
+        if (PipePanel != null) PipePanel.IsEnabled = !open && !_busy;
         SendBtn.IsEnabled = open;
+        if (BreakBtn != null) BreakBtn.IsEnabled = open && Core.Connection is SerialSession;
     }
 
     // ------------------------------------------------------------------
@@ -450,6 +472,8 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
             {
                 budget += c.Data.Length;
                 if (c.IsTx) _tx += c.Data.Length; else _rx += c.Data.Length;
+                if (!c.IsTx) TermView?.Feed(c.Data);
+                if (!c.IsTx || ShowTxChk.IsChecked == true) HexView?.Append(c.Data);
                 try { _rec?.Write(c.IsTx, c.Data, c.Time, c.Source); } catch (Exception ex) { StopRecording("录制写入失败：" + ex.Message); }
                 if (!c.IsTx)
                 {
@@ -547,6 +571,8 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         _pausedLines.Clear();
         _formatter.ResetLine();
         _lines.Clear();
+        TermView?.Reset();
+        HexView?.Clear();
     }
 
     private void SaveRx_Click(object sender, RoutedEventArgs e)
@@ -920,4 +946,47 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         StopUiParts();
         try { Task.Run(Core.CloseAsync).Wait(2500); } catch { /* ignore */ }
     }
+
+    private void ViewModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplySessionViewMode();
+
+    private void ApplySessionViewMode()
+    {
+        if (ViewModeCombo == null) return;
+        string mode = ViewModeCombo.SelectedItem as string ?? "调试";
+        bool term = mode == "终端";
+        bool hex = mode == "HEX 转储";
+        if (TermView != null) TermView.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
+        if (HexView != null) HexView.Visibility = hex ? Visibility.Visible : Visibility.Collapsed;
+        if (TermLocalEchoChk != null) TermLocalEchoChk.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
+        if (term || hex)
+        {
+            if (RxBox != null) RxBox.Visibility = Visibility.Collapsed;
+            if (LineList != null) LineList.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            // 由协议模式决定 RxBox / LineList
+            string proto = ProtocolCombo?.SelectedItem as string ?? "普通";
+            bool lines = proto != "普通";
+            if (RxBox != null) RxBox.Visibility = lines ? Visibility.Collapsed : Visibility.Visible;
+            if (LineList != null) LineList.Visibility = lines ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (term) TermView?.Focus();
+    }
+
+    private async void BreakBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (Core.Connection is not SerialSession ss)
+        {
+            RaiseStatus("只有串口连接可以发送 Break", true);
+            return;
+        }
+        try
+        {
+            await SerialBreak.PulseAsync(on => { try { ss.Port.BreakState = on; } catch (Exception ex) { throw new InvalidOperationException(ex.Message, ex); } }, SerialBreak.DefaultDurationMs);
+            RaiseStatus("已发送 Break");
+        }
+        catch (Exception ex) { RaiseStatus("发送 Break 失败：" + ex.Message, true); }
+    }
+
 }

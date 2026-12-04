@@ -35,6 +35,16 @@
     <Compile Include="../SerialTool/Features/UpdateChecker.cs" Link="Linked/UpdateChecker.cs" />
     <Compile Include="../SerialTool/Features/DataDiff.cs" Link="Linked/DataDiff.cs" />
     <Compile Include="../SerialTool/Features/HoldStill.cs" Link="Linked/HoldStill.cs" />
+    <Compile Include="../SerialTool/Features/TerminalVt.cs" Link="Linked/TerminalVt.cs" />
+    <Compile Include="../SerialTool/Features/SerialBreak.cs" Link="Linked/SerialBreak.cs" />
+    <Compile Include="../SerialTool/Features/LogTemplate.cs" Link="Linked/LogTemplate.cs" />
+    <Compile Include="../SerialTool/Features/AntiIdle.cs" Link="Linked/AntiIdle.cs" />
+    <Compile Include="../SerialTool/Features/ScriptRecorder.cs" Link="Linked/ScriptRecorder.cs" />
+    <Compile Include="../SerialTool/Features/HexDump.cs" Link="Linked/HexDump.cs" />
+    <Compile Include="../SerialTool/Features/NamedPipeUtil.cs" Link="Linked/NamedPipeUtil.cs" />
+    <Compile Include="../SerialTool/Connections/NamedPipeConnection.cs" Link="Linked/NamedPipeConnection.cs" />
+    <Compile Include="../SerialTool/Features/SavedSessions.cs" Link="Linked/SavedSessions.cs" />
+    <Compile Include="../SerialTool/Features/ZModem.cs" Link="Linked/ZModem.cs" />
     <Compile Include="../SerialTool/SerialSession.cs" Link="Linked/SerialSession.cs" />
   </ItemGroup>
   <ItemGroup>

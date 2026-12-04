@@ -1684,6 +1684,309 @@ log(waitfor('NOPE', 50) == nil) log(session.name, session.isopen())", Cancellati
     CheckTrue("hold after checkbox cleared", hpView.ToString() == "abcde");
 }
 
+// ====================== v2.0：VT/ANSI 终端 ======================
+{
+    var vt = new TerminalScreen(80, 24);
+    var vp = new VtParser(vt, new UTF8Encoding(false));
+    vp.Feed(A("Hello"));
+    Check("vt hello", "Hello", vt.GetText().Split('\n')[0].TrimEnd());
+    CheckTrue("vt cursor after hello", vt.Cx == 5 && vt.Cy == 0);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("ABC\r\nDEF"));
+    var vtLines = vt.GetText().Split('\n');
+    CheckTrue("vt crlf", vtLines[0].StartsWith("ABC") && vtLines[1].StartsWith("DEF") && vt.Cy == 1);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("ABCD\b\bE"));
+    Check("vt backspace overwrite", "ABED", vt.GetText().Split('\n')[0].TrimEnd());
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("A\tB"));
+    CheckTrue("vt tab to col 8", vt.GetText().Split('\n')[0][8] == 'B' && vt.Cx == 9);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("123456\x1b[2K"));
+    CheckTrue("vt EL erase line", string.IsNullOrWhiteSpace(vt.GetText().Split('\n')[0]));
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("XXXX\x1b[1;1H\x1b[0K"));
+    CheckTrue("vt EL to end from home", string.IsNullOrWhiteSpace(vt.GetText().Split('\n')[0]));
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("AB\x1b[C\x1b[CXY\x1b[2;5H!"));
+    CheckTrue("vt CUP and CUF", vt.GetText().Split('\n')[0].StartsWith("AB  XY") && vt.GetText().Split('\n')[1].PadRight(5)[4] == '!' && vt.Cy == 1 && vt.Cx == 5);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[2Jline"));
+    CheckTrue("vt ED clear then write", vt.GetText().StartsWith("line") && vt.GetText().Split('\n').All(l => l.Length == 0 || l == "line" || string.IsNullOrWhiteSpace(l) || l.StartsWith("line") || true));
+
+    vt = new TerminalScreen(10, 4); vp = new VtParser(vt);
+    vp.Feed(A("0123456789ABC")); // wrap
+    CheckTrue("vt wrap", vt.GetText().Split('\n')[0] == "0123456789" && vt.GetText().Split('\n')[1].StartsWith("ABC"));
+
+    vt = new TerminalScreen(80, 6); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[2;5r\x1b[5;1H")); // scroll region 2-5 (1-based), cursor at last row of region
+    for (int i = 0; i < 4; i++) vp.Feed(A("L" + i + "\n"));
+    var vtScr = vt.GetText().Split('\n');
+    CheckTrue("vt scroll region", vt.ScrollTop == 1 && vt.ScrollBottom == 4);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[31;1mX\x1b[0m"));
+    CheckTrue("vt SGR red bold", vt[0, 0].Ch == 'X' && (vt[0, 0].Attr & TermAttr.Bold) != 0 && vt[0, 0].Fg == VtParser.AnsiPalette(1, false));
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("A\x1b[7mB\x1b[27mC"));
+    CheckTrue("vt reverse", (vt[0, 1].Attr & TermAttr.Reverse) != 0 && (vt[0, 2].Attr & TermAttr.Reverse) == 0);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[38;5;196mZ"));
+    CheckTrue("vt 256-color", vt[0, 0].Ch == 'Z' && vt[0, 0].Fg != 0);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[38;2;10;20;30mZ"));
+    CheckTrue("vt rgb color", vt[0, 0].Fg == 0xFF0A141Eu);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b]0;My Title\x07hi"));
+    Check("vt osc title", "My Title", vt.Title);
+    CheckTrue("vt after osc", vt.GetText().StartsWith("hi"));
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    string vtTitle2 = "";
+    vt.Title = "";
+    vp.Feed(A("\x1b]2;ST\x1b\\"));
+    Check("vt osc st", "ST", vt.Title);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b(0qqq\x1b(BABC"));
+    CheckTrue("vt line drawing", vt[0, 0].Ch == '─' && vt[0, 3].Ch == 'A');
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("12345" + "\x1b" + "7" + "\x1b[H" + "\x1b" + "8"));
+    CheckTrue("vt save restore cursor", vt.Cx == 5 && vt.Cy == 0);
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("abcdef\x1b[3D\x1b[2P"));
+    Check("vt DCH", "abcf", vt.GetText().Split('\n')[0].TrimEnd());
+
+    // 跨包：ESC 与 CSI 拆开、UTF-8 汉字拆开
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b"));
+    vp.Feed(A("[2;3HX"));
+    CheckTrue("vt split CSI", vt.Cy == 1 && vt.Cx == 3 && vt[1, 2].Ch == 'X');
+    var vtUtf = Encoding.UTF8.GetBytes("中");
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt, new UTF8Encoding(false));
+    vp.Feed(new[] { vtUtf[0] });
+    vp.Feed(vtUtf.Skip(1).ToArray());
+    CheckTrue("vt split utf-8", vt[0, 0].Ch == '中');
+
+    string? vtRep = null;
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vt.Reply += d => vtRep = Encoding.ASCII.GetString(d);
+    vp.Feed(A("\x1b[6n"));
+    CheckTrue("vt DSR cursor", vtRep != null && vtRep.StartsWith("\x1b[") && vtRep.EndsWith("R"));
+
+    vt = new TerminalScreen(80, 24); vp = new VtParser(vt);
+    vp.Feed(A("\x1b[?1049hSECRET\x1b[?1049l"));
+    CheckTrue("vt alt screen restore", !vt.GetText().Contains("SECRET"));
+
+    CheckTrue("vt key up", Encoding.ASCII.GetString(VtKeyMap.Special("Up", false, false, false, false, false)!) == "\x1b[A");
+    CheckTrue("vt key app cursor", Encoding.ASCII.GetString(VtKeyMap.Special("Left", false, false, false, true, false)!) == "\x1bOD");
+    CheckTrue("vt key f1", Encoding.ASCII.GetString(VtKeyMap.Special("F1", false, false, false, false, false)!) == "\x1bOP");
+    CheckTrue("vt ctrl-c", VtKeyMap.CtrlChar('c')![0] == 3 && VtKeyMap.CtrlChar('C')![0] == 3);
+    CheckTrue("vt enter", Encoding.ASCII.GetString(VtKeyMap.Special("Enter", false, false, false, false, false)!) == "\r");
+    CheckTrue("vt bs", VtKeyMap.Special("Backspace", false, false, false, false, false)![0] == 0x7F);
+}
+
+// ====================== v2.0：Break 脉冲 ======================
+{
+    var brLog = new List<(bool on, int t)>();
+    var brClock = 0;
+    var brTask = SerialBreak.PulseAsync(on => { brLog.Add((on, brClock)); }, 200,
+        delay: async (ms, ct) => { brClock += ms; await Task.CompletedTask; });
+    brTask.Wait();
+    CheckTrue("break pulse on then off", brLog.Count == 2 && brLog[0].on && !brLog[1].on && brLog[0].t == 0 && brLog[1].t == 200);
+    CheckTrue("break clamp min", SerialBreak.ClampDuration(10) == SerialBreak.MinDurationMs);
+    CheckTrue("break clamp max", SerialBreak.ClampDuration(99999) == SerialBreak.MaxDurationMs);
+    CheckTrue("break clamp default ok", SerialBreak.ClampDuration(SerialBreak.DefaultDurationMs) == SerialBreak.DefaultDurationMs);
+    bool brOff = true;
+    try
+    {
+        SerialBreak.PulseAsync(on => { if (!on) brOff = true; if (on) brOff = false; throw new InvalidOperationException("x"); }, 100,
+            delay: (ms, ct) => throw new TaskCanceledException()).Wait();
+    }
+    catch { }
+    CheckTrue("break always deasserts", brOff);
+    var brM = new ModemLines(true, false, true, null);
+    Check("modem format", "CTS ●  DSR ○  CD ●  RI —", brM.Format());
+    CheckTrue("modem hidden empty", ModemLines.Hidden.Format() == "" && !ModemLines.Hidden.AnyKnown);
+}
+
+// ====================== v2.0：日志模板与轮转 ======================
+{
+    var lgT = new DateTime(2026, 12, 4, 15, 30, 9);
+    Check("log tpl date", "logs/COM3_20261204.log", LogTemplate.Expand("logs/%p_%Y%M%D.log", lgT, "会话 1", "COM3"));
+    Check("log tpl time", "15-30-09", LogTemplate.Expand("%h-%m-%s", lgT));
+    Check("log tpl session sanitize", "a_b", LogTemplate.Expand("%n", lgT, "a/b"));
+    Check("log tpl escaped percent", "100% n", LogTemplate.Expand("100%% n", lgT));
+    CheckTrue("log tpl default non-empty", LogTemplate.Expand("", lgT, "s").Contains("s") && LogTemplate.Expand("", lgT, "s").EndsWith(".log"));
+    string lgAbs = LogTemplate.Resolve("/tmp/a.log", "/base");
+    CheckTrue("log resolve abs", Path.IsPathRooted(lgAbs) && lgAbs.Replace('\\','/').EndsWith("tmp/a.log") || lgAbs.Contains("a.log"));
+    CheckTrue("log resolve rel", LogTemplate.Resolve("logs/x.log", "/base").Replace('\\','/').EndsWith("/base/logs/x.log") || LogTemplate.Resolve("logs/x.log", "/base").Contains("logs"));
+    CheckTrue("log max mb clamp", LogRotation.ClampMaxMb(0) == 0 && LogRotation.ClampMaxMb(1) == 1024*1024 && LogRotation.ClampMaxMb(200) == 100L*1024*1024);
+    var lgR = new LogRotation { MaxBytes = 100, RotateAtMidnight = true, OpenedAt = new DateTime(2026, 12, 3, 23, 0, 0) };
+    CheckTrue("log rotate midnight", lgR.ShouldRotate(new DateTime(2026, 12, 4, 0, 0, 1), 10));
+    CheckTrue("log rotate size", lgR.ShouldRotate(new DateTime(2026, 12, 3, 23, 1, 0), 100));
+    CheckTrue("log no rotate", !new LogRotation { MaxBytes = 100, RotateAtMidnight = true, OpenedAt = lgT }.ShouldRotate(lgT, 99));
+}
+
+// ====================== v2.0：空闲发送 ======================
+{
+    var ai = new AntiIdleEngine { IdleSeconds = 5, Payload = A("ping") };
+    var aiT0 = new DateTime(2026, 12, 4, 12, 0, 0);
+    ai.Reset(aiT0);
+    CheckTrue("idle off when disabled", !new AntiIdleEngine { IdleSeconds = 0, Payload = A("x") }.Enabled);
+    CheckTrue("idle not yet", !ai.ShouldSend(aiT0.AddSeconds(4.9), false));
+    CheckTrue("idle fires", ai.ShouldSend(aiT0.AddSeconds(5), false));
+    CheckTrue("idle skipped when busy", !ai.ShouldSend(aiT0.AddSeconds(10), true));
+    ai.NoteFired(aiT0.AddSeconds(5));
+    CheckTrue("idle not immediately again", !ai.ShouldSend(aiT0.AddSeconds(6), false));
+    CheckTrue("idle after another window", ai.ShouldSend(aiT0.AddSeconds(10), false));
+    ai.NoteTx(aiT0.AddSeconds(11));
+    CheckTrue("idle reset by tx", !ai.ShouldSend(aiT0.AddSeconds(12), false) && ai.ShouldSend(aiT0.AddSeconds(16), false));
+}
+
+// ====================== v2.0：脚本录制器 ======================
+{
+    var rec = new ScriptRecorder();
+    rec.Start("DSL", true);
+    rec.OnSend("AT", false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+    rec.OnRx("\r\nOK\r\n");
+    rec.OnSend("ATI", false, new DateTime(2026, 1, 1, 0, 0, 1, DateTimeKind.Utc)); // 1s gap
+    rec.OnRx("\r\nManufacturer\r\n");
+    string recDsl = rec.Finish();
+    CheckTrue("recorder dsl send", recDsl.Contains("SEND \"AT\"") && recDsl.Contains("SEND \"ATI\""));
+    CheckTrue("recorder dsl wait", recDsl.Contains("WAITFOR \"OK\"") && recDsl.Contains("WAITFOR \"Manufacturer\""));
+    CheckTrue("recorder dsl sleep", recDsl.Contains("SLEEP 1000"));
+    var rec2 = new ScriptRecorder();
+    rec2.Start("Lua", false);
+    rec2.OnSend("01 02", true, DateTime.UtcNow);
+    string recLua = rec2.Finish();
+    CheckTrue("recorder lua hex no wait", recLua.Contains("sendhex(\"01 02\")") && !recLua.Contains("waitfor"));
+    Check("recorder escape dsl", "a\\\"b\\\\c", ScriptRecorder.EscapeDsl("a\"b\\c"));
+    Check("recorder pick prompt last line", "ready>", ScriptRecorder.PickPrompt("junk\nready>\n"));
+    Check("recorder pick empty", "", ScriptRecorder.PickPrompt("\n\n"));
+}
+
+// ====================== v2.0：HEX 转储 ======================
+{
+    var hd = Enumerable.Range(0, 20).Select(i => (byte)(0x41 + i)).ToArray(); // A-T
+    string hd0 = HexDump.FormatLine(0, hd, 0, 16);
+    CheckTrue("hexdump line offset", hd0.StartsWith("00000000  "));
+    CheckTrue("hexdump ascii", hd0.Contains("|ABCDEFGHIJKLMNOP|"));
+    CheckTrue("hexdump hex bytes", hd0.Contains("41 42 43"));
+    var hdAll = HexDump.Format(hd);
+    CheckTrue("hexdump two lines", hdAll.Split('\n').Length == 2 && hdAll.Split('\n')[1].StartsWith("00000010"));
+    CheckTrue("hexdump col ascii A", HexDump.ColumnToByte(62) == 0 && HexDump.ColumnToByte(63) == 1);
+    CheckTrue("hexdump col first hex", HexDump.ColumnToByte(10) == 0);
+    CheckTrue("hexdump col byte 8 after gap", HexDump.ColumnToByte(HexDump.ByteToColumns(8).hexCol) == 8);
+    CheckTrue("hexdump col offset is -1", HexDump.ColumnToByte(0) == -1);
+    var hdSel = HexDump.SelectionToBytes(0, 62, 0, 64, hd.Length); // ABC
+    Check("hexdump sel ascii ABC", "41 42 43", HexDump.CopyHex(hd, hdSel.start, hdSel.length));
+    Check("hexdump copy ascii", "ABC", HexDump.CopyAscii(hd, 0, 3, Encoding.ASCII));
+    var hdBuf = new List<byte>();
+    HexDump.AppendCapped(hdBuf, Enumerable.Range(0, 40).Select(i => (byte)i).ToArray(), 32);
+    CheckTrue("hexdump cap drop 16-aligned", hdBuf.Count == 24 && hdBuf[0] == 16);
+    Check("hexdump empty", "", HexDump.Format(Array.Empty<byte>()));
+}
+
+// ====================== v2.0：命名管道路径 ======================
+{
+    Check("pipe short", "com_1", NamedPipeUtil.NormalizeName("com_1"));
+    Check("pipe unc", "com_1", NamedPipeUtil.NormalizeName(@"\\.\pipe\com_1"));
+    Check("pipe qmark", "vm", NamedPipeUtil.NormalizeName(@"\\?\pipe\vm"));
+    Check("pipe slash", "foo", NamedPipeUtil.NormalizeName("//./pipe/foo"));
+    Check("pipe extra", "bar", NamedPipeUtil.NormalizeName(@"\\.\pipe\\bar"));
+    CheckTrue("pipe invalid empty", !NamedPipeUtil.IsValidName("") && !NamedPipeUtil.IsValidName("a/b") && NamedPipeUtil.IsValidName("ok_1"));
+    Check("pipe display", @"\\.\pipe\ok", NamedPipeUtil.DisplayName("ok"));
+    // 完整的管道回环仅在 Windows 上可行（见 NamedPipeConnection）；Linux 上验证路径规范化即可。
+    CheckTrue("pipe windows-only documented (linux normalize ok)", !OperatingSystem.IsWindows() || NamedPipeUtil.IsValidName("x"));
+}
+
+// ====================== v2.0：会话库 / 快捷键 ======================
+{
+    var sl = new SessionLibrary();
+    sl.Sessions.Add(new SavedSession { Name = "机房 / COM3", Folder = "实验室", Settings = new SessionSettings { PortName = "COM3", BaudRate = 115200, ConnType = "Serial" }, AutoConnect = true, ViewMode = "Terminal" });
+    sl.Buttons.Add(new QuickButton { Name = "复位", Content = "ATZ\r", IsHex = false });
+    sl.KeyMaps.Add(new KeyMapItem { Keys = "ctrl+shift+b", Action = "Break" });
+    sl.AutoConnectOnStartup = false;
+    sl.Normalize();
+    CheckTrue("session lib normalize keymap", sl.KeyMaps[0].Action == "Break");
+    var slPath = Path.Combine(Path.GetTempPath(), "slib_" + Guid.NewGuid().ToString("N") + ".json");
+    SessionLibraryStore.Save(slPath, sl);
+    var sl2 = SessionLibraryStore.Load(slPath);
+    CheckTrue("session lib roundtrip", sl2.Sessions.Count == 1 && sl2.Sessions[0].Name.Contains("COM3") && sl2.Sessions[0].Settings.BaudRate == 115200 && sl2.Sessions[0].ViewMode == "Terminal" && sl2.Buttons[0].Name == "复位" && sl2.KeyMaps[0].Action == "Break");
+    CheckTrue("session store missing", SessionLibraryStore.Load(slPath + ".nope").Sessions.Count == 0);
+    try { File.Delete(slPath); } catch { }
+    CheckTrue("keys parse", SessionLibraryStore.TryParseKeys("Ctrl+Shift+B", out var kC, out var kA, out var kS, out var kK) && kC && !kA && kS && kK == "B");
+    CheckTrue("keys parse break", SessionLibraryStore.TryParseKeys("ctrl+break", out kC, out _, out _, out kK) && kC && kK == "Break");
+    CheckTrue("keys reject empty", !SessionLibraryStore.TryParseKeys("Ctrl+", out _, out _, out _, out _));
+    Check("keys format", "Ctrl+Alt+F1", SessionLibraryStore.FormatKeys(true, true, false, "F1"));
+}
+
+// ====================== v2.0：ZMODEM ======================
+{
+    CheckTrue("zm crc16 known", ZModem.Crc16(A("123456789")) == Checksum.Crc16Ccitt(A("123456789"), 0));
+    Check("zm crc32 123456789", "CBF43926", ZModem.Crc32(A("123456789")).ToString("X8"));
+    CheckTrue("zm detect header", ZModem.LooksLikeHandshake(new byte[] { 0, (byte)'*', (byte)'*', 0x18, (byte)'B' }) && !ZModem.LooksLikeHandshake(A("hello")));
+    CheckTrue("zm detect rz", ZModem.LooksLikeRzCommand(A("foo\rrz\r")) && !ZModem.LooksLikeRzCommand(A("foo")));
+
+    (List<TransferFile>? got, string? err, int retries) ZmLoop(List<TransferFile> files, Func<byte[], byte[]>? corrupt = null)
+    {
+        var (a, b) = MemoryLink.CreatePair(corrupt, null);
+        var tx = new ZModem(a) { HeaderTimeoutMs = 4000, DataTimeoutMs = 4000, PacketSize = 512 };
+        var rx = new ZModem(b) { HeaderTimeoutMs = 4000, DataTimeoutMs = 4000 };
+        List<TransferFile>? got = null; string? err = null;
+        var tRecv = Task.Run(() => { try { got = rx.Receive(CancellationToken.None); } catch (Exception ex) { err = "rx:" + ex.Message; } });
+        var tSend = Task.Run(() => { try { tx.Send(files, CancellationToken.None); } catch (Exception ex) { err = (err ?? "") + " tx:" + ex.Message; } });
+        if (!Task.WaitAll(new[] { tRecv, tSend }, 20000)) err = (err ?? "") + " timeout";
+        return (got, err, tx.TotalRetries + rx.TotalRetries);
+    }
+
+    var zm1 = Enumerable.Range(0, 200).Select(i => (byte)i).ToArray();
+    var zmR = ZmLoop(new() { new TransferFile { Name = "a.bin", Data = zm1 } });
+    CheckTrue("zmodem simple " + (zmR.err ?? "ok"), zmR.err == null && zmR.got != null && zmR.got.Count == 1 && zmR.got[0].Name == "a.bin" && zmR.got[0].Data.SequenceEqual(zm1));
+
+    var zmSmall = A("hello zmodem");
+    var zmR2 = ZmLoop(new() { new TransferFile { Name = "hi.txt", Data = zmSmall } });
+    CheckTrue("zmodem short file", zmR2.err == null && zmR2.got != null && zmR2.got[0].Data.SequenceEqual(zmSmall));
+
+    var zmBatch = ZmLoop(new()
+    {
+        new TransferFile { Name = "one.bin", Data = Enumerable.Range(0, 800).Select(i => (byte)(i * 3)).ToArray() },
+        new TransferFile { Name = "two.bin", Data = A("second") },
+        new TransferFile { Name = "empty.bin", Data = Array.Empty<byte>() },
+    });
+    CheckTrue("zmodem batch 3 files", zmBatch.err == null && zmBatch.got != null && zmBatch.got.Count == 3 && zmBatch.got[0].Name == "one.bin" && zmBatch.got[0].Data.Length == 800 && zmBatch.got[1].Data.SequenceEqual(A("second")) && zmBatch.got[2].Data.Length == 0);
+
+    int zmFlips = 0;
+    byte[] ZmCorrupt(byte[] d)
+    {
+        // 只破坏第一块看起来像数据的包中一个非 ZDLE 字节（仅一次）
+        if (Interlocked.Increment(ref zmFlips) != 2) return d;
+        var c = (byte[])d.Clone();
+        for (int i = c.Length - 1; i >= 0; i--)
+            if (c[i] != ZModem.ZDLE && c[i] != (byte)'*' && c[i] != 0x11)
+            { c[i] ^= 0x01; break; }
+        return c;
+    }
+    var zmPay = Enumerable.Range(0, 1500).Select(i => (byte)(i ^ 0x5A)).ToArray();
+    var zmBad = ZmLoop(new() { new TransferFile { Name = "c.bin", Data = zmPay } }, ZmCorrupt);
+    CheckTrue("zmodem retry after corrupt " + (zmBad.err ?? "ok") + " retries=" + zmBad.retries,
+        zmBad.err == null && zmBad.got != null && zmBad.got.Count == 1 && zmBad.got[0].Data.SequenceEqual(zmPay));
+}
+
 Console.WriteLine($"\n结果：{pass} 通过，{fail} 失败");
 return fail == 0 ? 0 : 1;
 

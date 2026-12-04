@@ -52,12 +52,13 @@ public partial class MainWindow
     private CancellationTokenSource? _replayCts;
     private string? _replayError;
 
-    private static readonly List<Opt<XModemVariant>> XferOptions = new()
+    private static readonly List<Opt<string>> XferOptions = new()
     {
-        new("XModem（128 字节，校验和）", XModemVariant.XModemChecksum),
-        new("XModem（128 字节，CRC16）", XModemVariant.XModemCrc),
-        new("XModem-1K（1024 字节，CRC16）", XModemVariant.XModem1K),
-        new("YModem（批量，1K，CRC16）", XModemVariant.YModem),
+        new("XModem（128 字节，校验和）", "XModemChecksum"),
+        new("XModem（128 字节，CRC16）", "XModemCrc"),
+        new("XModem-1K（1024 字节，CRC16）", "XModem1K"),
+        new("YModem（批量，1K，CRC16）", "YModem"),
+        new("ZModem（CRC32，批量，可续传）", "ZModem"),
     };
     private static readonly List<Opt<ModbusFraming>> SlaveFramingOptions = new()
     {
@@ -112,7 +113,7 @@ public partial class MainWindow
 
         // 文件传输
         XferProtoCombo.ItemsSource = XferOptions;
-        XferProtoCombo.SelectedItem = XferOptions.FirstOrDefault(o => o.Value.ToString() == s.TransferProtocol) ?? XferOptions[3];
+        XferProtoCombo.SelectedItem = XferOptions.FirstOrDefault(o => o.Value == s.TransferProtocol) ?? XferOptions[3];
         XferDirBox.Text = string.IsNullOrWhiteSpace(s.TransferDir)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SerialTool", "received")
             : s.TransferDir;
@@ -135,7 +136,7 @@ public partial class MainWindow
         if (int.TryParse(SlaveIdBox.Text.Trim(), out int id) && id >= 1 && id <= 247) s.Slave.SlaveId = id;
         s.Slave.Framing = ((SlaveFramingCombo.SelectedItem as Opt<ModbusFraming>)?.Value ?? ModbusFraming.Rtu).ToString();
         s.Slave.Size = _slaveModel.Size;
-        s.TransferProtocol = ((XferProtoCombo.SelectedItem as Opt<XModemVariant>)?.Value ?? XModemVariant.YModem).ToString();
+        s.TransferProtocol = CurrentXferProto();
         s.TransferDir = XferDirBox.Text.Trim();
         s.ReplayTarget = (ReplayTargetCombo.SelectedItem as Opt<string>)?.Value ?? "View";
         s.ReplayContent = (ReplayContentCombo.SelectedItem as Opt<string>)?.Value ?? "All";
@@ -184,6 +185,7 @@ public partial class MainWindow
             link.Feed(data);
             return true;
         }
+        if (TryAutoStartZModem(data)) return true;
         if (_slaveEnabled) HandleSlaveRx(data);
         return false;
     }
@@ -605,14 +607,17 @@ public partial class MainWindow
     // 文件传输
     // ======================================================================
 
-    private XModemVariant CurrentXferVariant() => (XferProtoCombo.SelectedItem as Opt<XModemVariant>)?.Value ?? XModemVariant.YModem;
+    private string CurrentXferProto() => (XferProtoCombo.SelectedItem as Opt<string>)?.Value ?? "YModem";
+    private bool IsZModemProto() => string.Equals(CurrentXferProto(), "ZModem", StringComparison.OrdinalIgnoreCase);
+    private XModemVariant CurrentXferVariant()
+        => Enum.TryParse<XModemVariant>(CurrentXferProto(), out var v) ? v : XModemVariant.YModem;
 
     private void XferPickFiles_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
         {
             Title = "选择要发送的文件",
-            Multiselect = CurrentXferVariant() == XModemVariant.YModem,
+            Multiselect = IsZModemProto() || CurrentXferVariant() == XModemVariant.YModem,
             Filter = "所有文件 (*.*)|*.*",
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -652,9 +657,13 @@ public partial class MainWindow
             SetStatus("请先选择要发送的文件", true);
             return;
         }
-        if (variant != XModemVariant.YModem && _xferFiles.Count > 1)
+        if (IsZModemProto())
         {
-            SetStatus("XModem 一次只能发送一个文件，请改选 YModem 进行批量发送", true);
+            // handled below
+        }
+        else if (variant != XModemVariant.YModem && _xferFiles.Count > 1)
+        {
+            SetStatus("XModem 一次只能发送一个文件，请改选 YModem 或 ZModem 进行批量发送", true);
             return;
         }
         List<TransferFile> files;
@@ -668,6 +677,16 @@ public partial class MainWindow
             return;
         }
         long total = files.Sum(f => (long)f.Data.Length);
+        if (IsZModemProto())
+        {
+            await RunZModemAsync($"发送 {files.Count} 个文件（{total:N0} 字节，ZModem）", async (link, ct) =>
+            {
+                var zm = CreateZModem(link);
+                await zm.SendAsync(files, ct);
+                return null;
+            });
+            return;
+        }
         await RunTransferAsync($"发送 {files.Count} 个文件（{total:N0} 字节，{variant}）", (xm, ct) =>
         {
             xm.Send(files, variant, ct);
@@ -686,6 +705,16 @@ public partial class MainWindow
         catch (Exception ex)
         {
             SetStatus("接收目录无效：" + ex.Message, true);
+            return;
+        }
+        if (IsZModemProto())
+        {
+            var zg = await RunZModemAsync($"等待接收（ZModem），保存到 {dir}", async (link, ct) =>
+            {
+                var zm = CreateZModem(link);
+                return await zm.ReceiveAsync(ct);
+            });
+            SaveReceivedFiles(zg, dir);
             return;
         }
         var got = await RunTransferAsync($"等待接收（{variant}），保存到 {dir}", (xm, ct) => Task.FromResult<List<TransferFile>?>(xm.Receive(variant, ct)));

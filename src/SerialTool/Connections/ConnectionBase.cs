@@ -4,7 +4,7 @@ using System.Threading;
 
 namespace SerialTool;
 
-public enum ConnectionKind { Serial, TcpClient, TcpServer, Udp }
+public enum ConnectionKind { Serial, TcpClient, TcpServer, Udp, NamedPipe }
 
 /// <summary>
 /// 一条“连接”的统一抽象（串口 / TCP 客户端 / TCP 服务器 / UDP）。

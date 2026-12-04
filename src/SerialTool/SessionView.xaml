@@ -81,7 +81,20 @@
                                 <TextBox x:Name="LocalPortBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource FieldBox}"/>
                             </Grid>
                         </StackPanel>
+                        <StackPanel x:Name="PipePanel" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="管道名" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="PipeNameBox" Grid.Column="1" Style="{StaticResource FieldBox}"
+                                         ToolTip="Windows 命名管道，例如 \\.\pipe\name 或短名"/>
+                            </Grid>
+                        </StackPanel>
                         <Button x:Name="OpenBtn" Content="打开" Style="{StaticResource AccentButton}" Height="34" Margin="0,8,0,0" Click="OpenBtn_Click"/>
+                        <Button x:Name="BreakBtn" Content="发送 Break" Style="{StaticResource SmallButton}" Height="26" Margin="0,6,0,0"
+                                Click="BreakBtn_Click" IsEnabled="False" ToolTip="仅串口有效"/>
                         <TextBlock x:Name="ConnStateText" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" Text="未连接"/>
                     </StackPanel>
                 </Border>
@@ -158,6 +171,10 @@
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="RxTitle" Text="接收区" Foreground="{DynamicResource RxHeaderFgBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="ViewModeCombo" Width="90" Height="24" Margin="10,0,0,0" SelectionChanged="ViewModeCombo_SelectionChanged"
+                                                  ToolTip="调试 / 终端 / HEX 转储"/>
+                                        <CheckBox x:Name="TermLocalEchoChk" Content="本地回显" Foreground="{DynamicResource RxHeaderFgBrush}"
+                                                  VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"/>
                                         <Border x:Name="HoldHint" Background="#F59E0B" CornerRadius="3" Padding="6,1" Margin="10,0,0,0"
                                                 VerticalAlignment="Center" Visibility="Collapsed">
                                             <TextBlock x:Name="HoldHintText" Text="按住暂停刷新" Foreground="Black" FontSize="12"/>
@@ -181,6 +198,8 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <local:TerminalView x:Name="TermView" Grid.Row="1" Visibility="Collapsed" Focusable="True"/>
+                            <local:HexDumpView x:Name="HexView" Grid.Row="1" Visibility="Collapsed"/>
                         </Grid>
                     </TabItem>
                     <TabItem Header="脚本">

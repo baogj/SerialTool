@@ -99,6 +99,7 @@ public partial class MainWindow
     /// <summary>根据协议模式与高亮开关选择接收视图：原 TextBox / 着色行列表。</summary>
     private void ApplyProtocolModeUi()
     {
+        if (ViewModeCombo != null && ViewModeName() is "Terminal" or "Hex") return;
         string mode = CurrentMode;
         RxView target = mode != "普通" ? RxView.Protocol
             : _highlightRules.Count > 0 || _filterOn ? RxView.PlainLines

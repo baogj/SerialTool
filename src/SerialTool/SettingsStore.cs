@@ -125,6 +125,14 @@ public static class SettingsStore
         s.MultiSendItems ??= new List<SerialTool.Features.MultiSendItem>();
         s.MultiSendItems.RemoveAll(x => x == null);
         foreach (var it in s.MultiSendItems) it.Normalize();
+        s.ViewMode ??= "Debug";
+        s.PipeName ??= "";
+        s.LogTemplate ??= "logs/%n_%Y%M%D.log";
+        s.AntiIdlePayload ??= "";
+        if (s.BreakDurationMs <= 0) s.BreakDurationMs = 350;
+        if (s.LogRotateMb < 0) s.LogRotateMb = 0;
+        if (s.LogRotateMb > 100) s.LogRotateMb = 100;
+        if (s.AntiIdleSeconds < 0) s.AntiIdleSeconds = 0;
         AppSettings.MigrateSessions(s);
         foreach (var r in s.HighlightRules)
         {

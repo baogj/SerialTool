@@ -270,6 +270,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         CollectSettingsV18();
         CollectSettingsV16();
         CollectSettingsV15();
+        CollectSettingsV20();
 
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (!bounds.IsEmpty)
@@ -311,6 +312,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         InitV14();
         InitV15();
         InitV18();
+        InitV20();
         SetStatus("就绪。设置文件：" + SettingsStore.FilePath);
     }
 
@@ -337,6 +339,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         try { ShutdownV15(); } catch (Exception ex) { App.LogCrash(ex); }
         try { ShutdownV16(); } catch (Exception ex) { App.LogCrash(ex); }
         try { ShutdownV18(); } catch (Exception ex) { App.LogCrash(ex); }
+        try { ShutdownV20(); } catch (Exception ex) { App.LogCrash(ex); }
 
         var s = _conn;
         _conn = null;
@@ -351,6 +354,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (HandleKeyMapV20(e)) return;
         if (e.Key == Key.F5)
         {
             RefreshPorts(true);
@@ -384,6 +388,8 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         PortCombo.IsEnabled = !open && !_busy;
         ConnTypeCombo.IsEnabled = !open && !_busy;
         RemoteHostBox.IsEnabled = RemotePortBox.IsEnabled = LocalPortBox.IsEnabled = !open && !_busy;
+        if (PipeNameBox != null) PipeNameBox.IsEnabled = !open && !_busy;
+        UpdateBreakUi();
         StateDot.Fill = open ? OkBrush : IdleBrush;
         Title = open ? $"SerialTool 串口调试助手 — {_conn!.Name} " + (kind == ConnectionKind.Serial ? "已打开" : "已连接") : "SerialTool 串口调试助手";
         RefreshServerClients();
@@ -490,6 +496,11 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         {
             _reconnectPort = null;
             await CloseAsync(_conn.Kind == ConnectionKind.Serial ? "串口已关闭" : $"{_conn.Name} 已断开");
+            return;
+        }
+        if (CurrentConnKind() == ConnectionKind.NamedPipe)
+        {
+            await OpenNamedPipeAsync();
             return;
         }
         if (CurrentConnKind() != ConnectionKind.Serial)
@@ -626,6 +637,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
 
         var stopTask = Task.Run(s.Stop);
         await Task.WhenAny(stopTask, Task.Delay(4000));
+        OnDisconnectedV20();
 
         _busy = false;
         UpdateOpenState();
@@ -763,6 +775,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         if (_loading) return;
         FlushQueue();
         _formatter.Encoding = CurrentEncoding();
+        if (TermView != null) TermView.SetEncoding(CurrentEncoding());
         SetStatus("字符编码：" + EncodingCombo.SelectedItem);
     }
 
@@ -822,6 +835,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
                 waveDirty = true;
                 RecordChunk(c);
                 FeedV18(c);
+                OnRxDisplayV20(c);
 
                 if (!c.IsTx && !c.Replayed)
                 {
@@ -929,6 +943,8 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         _atParser = new AtLineParser(CurrentEncoding());
         ClearRecords();
         UpdateSearchCount();
+        TermView?.Reset();
+        HexView?.Clear();
     }
 
     private void SaveRx_Click(object sender, RoutedEventArgs e)
@@ -965,6 +981,12 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
             return;
         }
 
+        if (LogUseTemplateChk?.IsChecked == true)
+        {
+            if (!TryStartLogFromTemplate(announce: true))
+                LogChk.IsChecked = false;
+            return;
+        }
         var dlg = new SaveFileDialog
         {
             Title = "选择日志文件（追加写入）",
@@ -997,6 +1019,8 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         if (_logWriter == null) return;
         try
         {
+            MaybeRotateLog();
+            if (_logWriter == null) return;
             _logWriter.Write(text);
             _logWriter.Flush();
         }
@@ -1098,6 +1122,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
             return false;
         }
         if (recordHistory) AddHistory(content, hex);
+        AfterSendV20(content, hex);
         return true;
     }
 

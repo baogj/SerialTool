@@ -170,6 +170,21 @@ public sealed class AppSettings
     public int TestLoops { get; set; } = 1;
     public GatewaySettings Gateway { get; set; } = new();
 
+    // v2.0
+    public string ViewMode { get; set; } = "Debug";          // Debug / Terminal / Hex
+    public bool TerminalLocalEcho { get; set; }
+    public int BreakDurationMs { get; set; } = 350;
+    public string PipeName { get; set; } = "";
+    public string LogTemplate { get; set; } = "logs/%n_%Y%M%D.log";
+    public int LogRotateMb { get; set; }
+    public bool LogRotateMidnight { get; set; }
+    public bool LogOnConnect { get; set; }
+    public bool LogUseTemplate { get; set; }
+    public int AntiIdleSeconds { get; set; }
+    public string AntiIdlePayload { get; set; } = "";
+    public bool AntiIdleHex { get; set; }
+    public bool ZModemAutoStart { get; set; }
+
     // v1.6：多项发送
     public List<SerialTool.Features.MultiSendItem> MultiSendItems { get; set; } = new();
     public bool MultiSendLoop { get; set; }
@@ -299,6 +314,11 @@ public sealed class SessionSettings
     public List<SerialTool.Features.MultiSendItem> MultiSendItems { get; set; } = new();
     public bool MultiSendLoop { get; set; }
 
+    // v2.0
+    public string PipeName { get; set; } = "";
+    public string ViewMode { get; set; } = "Debug";
+    public bool TerminalLocalEcho { get; set; }
+
     public SessionSettings Clone()
     {
         var c = (SessionSettings)MemberwiseClone();
@@ -331,6 +351,8 @@ public sealed class SessionSettings
         if (FrameGapMs < 0) FrameGapMs = 20;
         if (RemotePort <= 0 || RemotePort > 65535) RemotePort = 8080;
         if (LocalPort < 0 || LocalPort > 65535) LocalPort = 8080;
+        PipeName ??= "";
+        ViewMode ??= "Debug";
     }
 
     /// <summary>从 v1.4 的单会话字段生成会话设置（迁移 / 主会话快照）。</summary>
@@ -367,6 +389,9 @@ public sealed class SessionSettings
         ScriptText = s.ScriptText ?? "",
         MultiSendItems = s.MultiSendItems?.Select(x => x.Clone()).ToList() ?? new List<SerialTool.Features.MultiSendItem>(),
         MultiSendLoop = s.MultiSendLoop,
+        PipeName = s.PipeName ?? "",
+        ViewMode = s.ViewMode ?? "Debug",
+        TerminalLocalEcho = s.TerminalLocalEcho,
     };
 }
 
