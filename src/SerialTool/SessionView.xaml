@@ -156,14 +156,21 @@
                                         <Button Content="保存…" Style="{StaticResource PanelButton}" Margin="0,0,6,0" Click="SaveRx_Click"/>
                                         <Button Content="清空" Style="{StaticResource PanelButton}" Click="ClearRx_Click"/>
                                     </StackPanel>
-                                    <TextBlock x:Name="RxTitle" Text="接收区" Foreground="{DynamicResource RxHeaderFgBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="RxTitle" Text="接收区" Foreground="{DynamicResource RxHeaderFgBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Border x:Name="HoldHint" Background="#F59E0B" CornerRadius="3" Padding="6,1" Margin="10,0,0,0"
+                                                VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock x:Name="HoldHintText" Text="按住暂停刷新" Foreground="Black" FontSize="12"/>
+                                        </Border>
+                                    </StackPanel>
                                 </DockPanel>
                             </Border>
                             <TextBox x:Name="RxBox" Grid.Row="1" IsReadOnly="True" IsReadOnlyCaretVisible="False"
                                      Background="{DynamicResource RxBgBrush}" Foreground="{DynamicResource RxFgBrush}"
                                      SelectionBrush="{DynamicResource RxSelectionBrush}" BorderThickness="0" Padding="8,6"
                                      FontFamily="{StaticResource MonoFont}" FontSize="13" TextWrapping="Wrap" AcceptsReturn="True"
-                                     IsUndoEnabled="False" UndoLimit="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+                                     IsUndoEnabled="False" UndoLimit="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                     ToolTip="按住左键（不要拖动）可临时暂停刷新，松开后继续显示；数据仍会记录"/>
                             <ListBox x:Name="LineList" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource RxBgBrush}"
                                      BorderThickness="0" Padding="6,4" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"

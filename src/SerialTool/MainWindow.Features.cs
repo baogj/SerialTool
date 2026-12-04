@@ -160,7 +160,7 @@ public partial class MainWindow
     private void AppendProtocolLine(ProtocolLine line)
     {
         WriteLog(line.Text + "\r\n");
-        if (PauseChk.IsChecked == true)
+        if (DisplayPaused)
         {
             _pausedLines.Add(line);
             if (_pausedLines.Count > MaxProtocolLines) _pausedLines.RemoveRange(0, _pausedLines.Count - MaxProtocolLines);

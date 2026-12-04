@@ -228,6 +228,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
         InitControlsV15();
         InitControlsV16();
         InitControlsV18();
+        InitControlsV19();
     }
 
     private void CollectSettings()
@@ -787,21 +788,10 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
 
     private void PauseChk_Click(object sender, RoutedEventArgs e)
     {
-        bool paused = PauseChk.IsChecked == true;
-        PausedBadge.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
-        if (!paused && _pauseBuffer.Length > 0)
-        {
-            string text = _pauseBuffer.ToString();
-            _pauseBuffer.Clear();
-            AppendDisplay(text);
-        }
-        if (!paused && _pausedLines.Count > 0)
-        {
-            var lines = _pausedLines.ToList();
-            _pausedLines.Clear();
-            foreach (var l in lines) AddLineItem(l);
-            ScrollLinesToEnd();
-        }
+        _holdGate.CheckboxPaused = PauseChk.IsChecked == true;
+        UpdatePauseChrome();
+        // 长按冻结期间松开复选框也不刷新，等鼠标松开一并补上；勾选复选框则保持暂停
+        if (!DisplayPaused) FlushPauseBuffers();
     }
 
     /// <summary>UI 定时器：批量取出收发数据，格式化后一次性追加到界面。</summary>
@@ -887,7 +877,7 @@ public partial class MainWindow : Window, Features.ScriptEngine.IHost
     private void EmitText(string text)
     {
         WriteLog(text);
-        if (PauseChk.IsChecked == true)
+        if (DisplayPaused)
         {
             _pauseBuffer.Append(text);
             if (_pauseBuffer.Length > MaxDisplayChars)

@@ -33,6 +33,9 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
     private readonly ObservableCollection<ProtocolLine> _lines = new();
     private readonly AutoReplyEngine _autoReply = new();
     private readonly StringBuilder _pauseBuffer = new();
+    private readonly List<ProtocolLine> _pausedLines = new();
+    private readonly HoldStillDetector _holdDet = new();
+    private readonly HoldPauseGate _holdGate = new();
     private long _rx, _tx, _replies, _shownRx = -1, _shownTx = -1;
     private int _displayLen;
     private SessionRecorder? _rec;
@@ -69,6 +72,10 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         LoadSettings(settings);
         RefreshPorts();
         InitMultiSend(settings);
+        HoldPauseUi.Attach(RxBox, _holdDet, () => PauseChk.IsChecked == true, EnterHoldPause, LeaveHoldPause);
+        HoldPauseUi.Attach(LineList, _holdDet, () => PauseChk.IsChecked == true, EnterHoldPause, LeaveHoldPause);
+        PauseChk.Click += PauseChk_Click;
+        PauseChk.ToolTip = "勾选后接收视图停止刷新，数据仍会接收并记录；也可在接收区按住左键（不要拖动选中）临时暂停，松开后继续显示。";
 
         _dsl = new ScriptEngine(this);
         _dsl.Output += m => Dispatcher.BeginInvoke(() => AppendScriptOut(m));
@@ -356,6 +363,79 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         _modbus.Reset();
     }
 
+    private bool DisplayPaused
+    {
+        get
+        {
+            _holdGate.CheckboxPaused = PauseChk.IsChecked == true;
+            return _holdGate.DisplayPaused;
+        }
+    }
+
+    private void EnterHoldPause()
+    {
+        _holdGate.CheckboxPaused = PauseChk.IsChecked == true;
+        if (!_holdGate.TryEnterHold()) return;
+        UpdateHoldHint();
+        RaiseStatus("按住暂停刷新（数据仍在记录）", false);
+    }
+
+    private void LeaveHoldPause()
+    {
+        _holdGate.CheckboxPaused = PauseChk.IsChecked == true;
+        bool flush = _holdGate.TryLeaveHold();
+        UpdateHoldHint();
+        if (!flush) return;
+        FlushPauseBuffers();
+        RaiseStatus("已继续显示", false);
+    }
+
+    private void PauseChk_Click(object? sender, RoutedEventArgs e)
+    {
+        _holdGate.CheckboxPaused = PauseChk.IsChecked == true;
+        UpdateHoldHint();
+        if (!DisplayPaused) FlushPauseBuffers();
+    }
+
+    private void UpdateHoldHint()
+    {
+        if (HoldHint == null) return;
+        if (PauseChk.IsChecked == true)
+        {
+            HoldHintText.Text = "已暂停";
+            HoldHint.Visibility = Visibility.Visible;
+        }
+        else if (_holdGate.HoldFrozen)
+        {
+            HoldHintText.Text = "按住暂停刷新";
+            HoldHint.Visibility = Visibility.Visible;
+        }
+        else HoldHint.Visibility = Visibility.Collapsed;
+    }
+
+    private void FlushPauseBuffers()
+    {
+        if (_pauseBuffer.Length > 0)
+        {
+            string text = _pauseBuffer.ToString();
+            _pauseBuffer.Clear();
+            AppendText(text);
+        }
+        if (_pausedLines.Count > 0)
+        {
+            var lines = _pausedLines.ToList();
+            _pausedLines.Clear();
+            foreach (var l in lines)
+            {
+                _lines.Add(l);
+                if (_lines.Count > MaxLines)
+                    for (int i = 0; i < 500; i++) _lines.RemoveAt(0);
+            }
+            if (AutoScrollChk.IsChecked == true && _lines.Count > 0)
+                LineList.ScrollIntoView(_lines[^1]);
+        }
+    }
+
     private void Flush()
     {
         if (_disposed) return;
@@ -406,20 +486,19 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
             }
             if (sb.Length > 0)
             {
-                if (PauseChk.IsChecked == true)
+                if (DisplayPaused)
                 {
                     _pauseBuffer.Append(sb);
                     if (_pauseBuffer.Length > MaxDisplayChars) _pauseBuffer.Remove(0, _pauseBuffer.Length - TrimDisplayChars);
                 }
                 else AppendText(sb.ToString());
             }
-            if (addedLines && AutoScrollChk.IsChecked == true && _lines.Count > 0 && PauseChk.IsChecked != true)
+            if (addedLines && AutoScrollChk.IsChecked == true && _lines.Count > 0 && !DisplayPaused)
                 LineList.ScrollIntoView(_lines[^1]);
         }
-        else if (PauseChk.IsChecked != true && _pauseBuffer.Length > 0)
+        else if (!DisplayPaused)
         {
-            AppendText(_pauseBuffer.ToString());
-            _pauseBuffer.Clear();
+            FlushPauseBuffers();
         }
         if (_rx != _shownRx || _tx != _shownTx)
         {
@@ -431,6 +510,12 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
 
     private void AddLine(ProtocolLine line)
     {
+        if (DisplayPaused)
+        {
+            _pausedLines.Add(line);
+            if (_pausedLines.Count > MaxLines) _pausedLines.RemoveRange(0, _pausedLines.Count - MaxLines);
+            return;
+        }
         _lines.Add(line);
         if (_lines.Count > MaxLines)
             for (int i = 0; i < 500; i++) _lines.RemoveAt(0);
@@ -459,6 +544,7 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         RxBox.Clear();
         _displayLen = 0;
         _pauseBuffer.Clear();
+        _pausedLines.Clear();
         _formatter.ResetLine();
         _lines.Clear();
     }
@@ -469,7 +555,9 @@ public partial class SessionView : UserControl, ScriptEngine.IHost
         if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            string text = Mode == "普通" ? RxBox.Text : string.Join(Environment.NewLine, _lines.Select(l => l.Text));
+            string text = Mode == "普通"
+                ? RxBox.Text + _pauseBuffer
+                : string.Join(Environment.NewLine, _lines.Concat(_pausedLines).Select(l => l.Text));
             File.WriteAllText(dlg.FileName, text, new UTF8Encoding(true));
             RaiseStatus("已保存：" + dlg.FileName);
         }

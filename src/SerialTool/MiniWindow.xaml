@@ -13,6 +13,10 @@
                 <Button Content="还原" Style="{StaticResource AccentButton}" Click="Restore_Click" ToolTip="回到完整窗口"/>
             </StackPanel>
             <Button x:Name="OpenBtn" Content="打开" Style="{StaticResource SmallButton}" MinWidth="54" Click="Open_Click" Margin="0,0,6,0"/>
+            <Border x:Name="HoldHint" Background="#F59E0B" CornerRadius="3" Padding="6,1" Margin="0,0,6,0"
+                    VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="按住暂停刷新" Foreground="Black" FontSize="11"/>
+            </Border>
             <TextBlock x:Name="StateText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
@@ -22,6 +26,7 @@
                      ToolTip="回车发送；按主窗口的换行 / 校验设置组包"/>
         </DockPanel>
         <TextBox x:Name="RxView" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                 Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource InputFgBrush}" BorderBrush="{DynamicResource InputBorderBrush}"/>
+                 Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource InputFgBrush}" BorderBrush="{DynamicResource InputBorderBrush}"
+                 ToolTip="按住左键（不要拖动）可临时暂停刷新，松开后继续显示；数据仍会记录"/>
     </DockPanel>
 </Window>

@@ -1602,6 +1602,88 @@ log(waitfor('NOPE', 50) == nil) log(session.name, session.isopen())", Cancellati
     CheckTrue("diff navigate", DataDiff.Navigate(3, -1, true) == 0 && DataDiff.Navigate(3, 2, true) == 0 && DataDiff.Navigate(3, 0, false) == 2 && DataDiff.Navigate(0, 0, true) == -1);
 }
 
+
+// ====================== v1.9：按住暂停刷新 ======================
+{
+    var hpT0 = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+    var hpDet = new HoldStillDetector { ThresholdMs = 450, MoveTolerance = 5 };
+
+    // 短点击：未到阈值就松开
+    hpDet.Press(10, 10, hpT0);
+    CheckTrue("hold click too short", !hpDet.ShouldFreeze(hpT0.AddMilliseconds(200)) && !hpDet.Release());
+
+    // 按住不动达到阈值
+    hpDet.Press(10, 10, hpT0);
+    CheckTrue("hold not yet", !hpDet.ShouldFreeze(hpT0.AddMilliseconds(449)));
+    CheckTrue("hold at threshold", hpDet.TryFreeze(hpT0.AddMilliseconds(450)) && hpDet.HasFrozen);
+    CheckTrue("hold tryfreeze once", !hpDet.TryFreeze(hpT0.AddMilliseconds(800)));
+    CheckTrue("hold release was frozen", hpDet.Release() && !hpDet.IsPressed && !hpDet.HasFrozen);
+
+    // 微小移动（4px）仍算长按；超过容差视为拖拽选中
+    hpDet.Press(0, 0, hpT0);
+    hpDet.Move(3, 3); // ~4.24 px
+    CheckTrue("hold small move still arms", !hpDet.IsCancelled && hpDet.TryFreeze(hpT0.AddMilliseconds(450)));
+    hpDet.Release();
+    hpDet.Press(0, 0, hpT0);
+    hpDet.Move(6, 0); // 6 px
+    CheckTrue("hold drag cancels", hpDet.IsCancelled && !hpDet.ShouldFreeze(hpT0.AddMilliseconds(1000)) && !hpDet.Release());
+
+    // 冻结后即使大范围移动也不取消（直到松开）
+    hpDet.Press(0, 0, hpT0);
+    CheckTrue("hold freeze then move", hpDet.TryFreeze(hpT0.AddMilliseconds(450)));
+    hpDet.Move(100, 100);
+    CheckTrue("hold move after freeze ignored", !hpDet.IsCancelled && hpDet.HasFrozen && hpDet.Release());
+
+    // 自定义阈值 / 容差
+    var hpDet2 = new HoldStillDetector { ThresholdMs = 100, MoveTolerance = 6 };
+    hpDet2.Press(0, 0, hpT0);
+    hpDet2.Move(0, 6);
+    CheckTrue("hold custom tolerance inclusive-ish", !hpDet2.IsCancelled); // 6*6 == 6*6, 判定是 > 容差平方，等于不算取消
+    hpDet2.Move(0, 6.1);
+    CheckTrue("hold custom tolerance exceeded", hpDet2.IsCancelled);
+
+    // 门闩：与复选框独立 + 缓存刷回
+    var hpGate = new HoldPauseGate();
+    var hpView = new StringBuilder();
+    var hpBuf = new StringBuilder();
+    long hpLogged = 0;
+    void HpEmit(string t) { hpLogged += t.Length; if (hpGate.DisplayPaused) hpBuf.Append(t); else hpView.Append(t); }
+    void HpFlush() { hpView.Append(hpBuf); hpBuf.Clear(); }
+
+    HpEmit("a");
+    CheckTrue("hold emit live", hpView.ToString() == "a" && hpBuf.Length == 0);
+    CheckTrue("hold enter", hpGate.TryEnterHold() && hpGate.HoldFrozen && hpGate.DisplayPaused);
+    CheckTrue("hold enter once", !hpGate.TryEnterHold());
+    HpEmit("b"); HpEmit("c");
+    CheckTrue("hold buffers while frozen", hpView.ToString() == "a" && hpBuf.ToString() == "bc" && hpLogged == 3);
+    CheckTrue("hold leave flushes decision", hpGate.TryLeaveHold() && !hpGate.DisplayPaused);
+    HpFlush();
+    CheckTrue("hold flush into view", hpView.ToString() == "abc" && hpBuf.Length == 0);
+    CheckTrue("hold leave when idle", !hpGate.TryLeaveHold());
+
+    // 复选框已勾选：长按不改变状态，松开不解除暂停、不刷新（直到取消勾选）
+    hpGate.CheckboxPaused = true;
+    CheckTrue("hold skipped when checkbox paused", !hpGate.TryEnterHold() && hpGate.DisplayPaused && !hpGate.HoldFrozen);
+    HpEmit("d");
+    CheckTrue("hold checkbox still buffers", hpView.ToString() == "abc" && hpBuf.ToString() == "d");
+    CheckTrue("hold release does not unpause checkbox", !hpGate.TryLeaveHold() && hpGate.CheckboxPaused && hpGate.DisplayPaused);
+    CheckTrue("hold buffer kept until checkbox off", hpBuf.ToString() == "d");
+    hpGate.CheckboxPaused = false;
+    CheckTrue("hold checkbox off ends pause", !hpGate.DisplayPaused);
+    HpFlush();
+    CheckTrue("hold checkbox flush later", hpView.ToString() == "abcd" && hpLogged == 4);
+
+    // 长按期间勾选复选框：松开不得刷出、不得取消复选框暂停
+    CheckTrue("hold enter2", hpGate.TryEnterHold());
+    HpEmit("e");
+    hpGate.CheckboxPaused = true;
+    CheckTrue("hold leave suppressed by checkbox", !hpGate.TryLeaveHold() && !hpGate.HoldFrozen && hpGate.DisplayPaused);
+    CheckTrue("hold mid-check keeps buffer", hpView.ToString() == "abcd" && hpBuf.ToString() == "e");
+    hpGate.CheckboxPaused = false;
+    HpFlush();
+    CheckTrue("hold after checkbox cleared", hpView.ToString() == "abcde");
+}
+
 Console.WriteLine($"\n结果：{pass} 通过，{fail} 失败");
 return fail == 0 ? 0 : 1;
 

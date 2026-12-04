@@ -323,7 +323,7 @@
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Border x:Name="PausedBadge" Background="#F59E0B" CornerRadius="3" Padding="6,1" Margin="0,0,8,0"
                                                     VerticalAlignment="Center" Visibility="Collapsed">
-                                                <TextBlock Text="已暂停" Foreground="Black" FontSize="12"/>
+                                                <TextBlock x:Name="PausedBadgeText" Text="已暂停" Foreground="Black" FontSize="12"/>
                                             </Border>
                                             <Border x:Name="LogBadge" Background="#10B981" CornerRadius="3" Padding="6,1" Margin="0,0,8,0"
                                                     VerticalAlignment="Center" Visibility="Collapsed">
@@ -384,14 +384,16 @@
                                          FontFamily="{StaticResource MonoFont}" FontSize="13"
                                          TextWrapping="Wrap" AcceptsReturn="True" IsUndoEnabled="False" UndoLimit="0"
                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                         VerticalContentAlignment="Top"/>
+                                         VerticalContentAlignment="Top"
+                                         ToolTip="按住左键（不要拖动）可临时暂停刷新，松开后继续显示；数据仍会记录"/>
                                 <ListBox x:Name="ProtocolList" Grid.Row="2" Visibility="Collapsed"
                                          Background="{DynamicResource RxBgBrush}" BorderThickness="0" Padding="6,4"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          VirtualizingPanel.IsVirtualizing="True"
                                          VirtualizingPanel.VirtualizationMode="Recycling"
                                          VirtualizingPanel.ScrollUnit="Pixel" SelectionMode="Extended"
-                                         KeyDown="ProtocolList_KeyDown">
+                                         KeyDown="ProtocolList_KeyDown"
+                                         ToolTip="按住左键（不要拖动）可临时暂停刷新，松开后继续显示；数据仍会记录">
                                     <ListBox.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="复制选中行" InputGestureText="Ctrl+C" Click="CopySelectedLines_Click"/>

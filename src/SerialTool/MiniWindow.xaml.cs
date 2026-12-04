@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using SerialTool.Features;
 
 namespace SerialTool;
 
@@ -17,6 +18,8 @@ public partial class MiniWindow : Window
     private Encoding? _decEnc;
     private bool _dirty;
     private bool _restoring;
+    private readonly HoldStillDetector _holdDet = new();
+    private readonly HoldPauseGate _holdGate = new();
 
     public int MaxLines { get; set; } = 30;
     public bool HexMode => HexChk.IsChecked == true;
@@ -30,6 +33,21 @@ public partial class MiniWindow : Window
         Topmost = topmost;
         SourceInitialized += (_, _) => _main.ApplyOpacityTo(this);
         Closing += (_, _) => { if (!_restoring) _main.ExitMiniMode(fromMini: true); };
+        HoldPauseUi.Attach(RxView, _holdDet, () => false, EnterHoldPause, LeaveHoldPause);
+    }
+
+    private void EnterHoldPause()
+    {
+        if (!_holdGate.TryEnterHold()) return;
+        HoldHint.Visibility = Visibility.Visible;
+    }
+
+    private void LeaveHoldPause()
+    {
+        if (!_holdGate.TryLeaveHold()) return;
+        HoldHint.Visibility = Visibility.Collapsed;
+        _dirty = true;
+        Flush(_main.IsConnectionOpen, StateText.Text);
     }
 
     /// <summary>送入一段接收数据。</summary>
@@ -65,6 +83,7 @@ public partial class MiniWindow : Window
     {
         OpenBtn.Content = open ? "关闭" : "打开";
         StateText.Text = state;
+        if (_holdGate.HoldFrozen) return; // 按住期间只更新状态，不刷新接收列表
         if (!_dirty) return;
         _dirty = false;
         var sb = new StringBuilder();
